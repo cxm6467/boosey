@@ -21,6 +21,7 @@ export interface SessionState {
 
 const CONFIG_DIR = join(homedir(), ".config", "boosey");
 const SESSIONS_FILE = join(CONFIG_DIR, "sessions.json");
+const ARCHIVE_DIR = join(CONFIG_DIR, "archive");
 
 // ── In-memory store ────────────────────────────────────────────────────────
 
@@ -100,4 +101,55 @@ export function deleteSession(threadRootId: string): void {
 
 export function allSessions(): SessionState[] {
   return [...store.values()];
+}
+
+// ── Archiving ──────────────────────────────────────────────────────────────
+
+export function archiveSessions(inactiveDays: number): number {
+  ensureDir();
+  if (!existsSync(ARCHIVE_DIR)) mkdirSync(ARCHIVE_DIR, { recursive: true });
+
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - inactiveDays * 24 * 60 * 60 * 1000);
+
+  const toArchive: SessionState[] = [];
+
+  for (const [threadId, session] of store) {
+    const lastActivity = new Date(session.lastActivity);
+    if (lastActivity < cutoff) {
+      toArchive.push(session);
+      store.delete(threadId);
+    }
+  }
+
+  if (toArchive.length === 0) return 0;
+
+  // Write archive file with timestamp
+  const timestamp = now.toISOString().replace(/[:.]/g, "-").split("T")[0];
+  const archiveFile = join(ARCHIVE_DIR, `sessions-${timestamp}.json`);
+
+  try {
+    // Append to archive file if it exists today
+    let existing: SessionState[] = [];
+    if (existsSync(archiveFile)) {
+      const raw = readFileSync(archiveFile, "utf8");
+      existing = JSON.parse(raw) as SessionState[];
+    }
+
+    const combined = [...existing, ...toArchive];
+    writeFileSync(archiveFile, JSON.stringify(combined, null, 2));
+
+    // Persist updated active sessions
+    persist();
+
+    log.info(`Archived ${toArchive.length} inactive session(s) to ${archiveFile}`);
+    return toArchive.length;
+  } catch (err) {
+    log.error("Failed to archive sessions:", err);
+    // Restore to store if archiving failed
+    for (const session of toArchive) {
+      store.set(session.threadRootId, session);
+    }
+    return 0;
+  }
 }
