@@ -7,6 +7,9 @@ export interface Config {
   listenChannelIds: string[];
   claudeWorkDir: string;
   defaultModel: ModelSpec;
+  requirePermissions: boolean;
+  updateThreadSummary: boolean;
+  archiveAfterDays: number;
 }
 
 export function loadConfig(): Config {
@@ -23,6 +26,8 @@ export function loadConfig(): Config {
   const defaultModelInput = process.env.CLAUDE_DEFAULT_MODEL ?? "sonnet";
   const defaultModel = resolveModel(defaultModelInput) ?? ALIASES.sonnet;
 
+  const archiveAfterDays = parseInt(process.env.ARCHIVE_AFTER_DAYS ?? "7", 10);
+
   return {
     mattermostUrl: required.MATTERMOST_URL!.replace(/\/$/, ""),
     mattermostToken: required.MATTERMOST_TOKEN!,
@@ -33,5 +38,8 @@ export function loadConfig(): Config {
       .filter(Boolean),
     claudeWorkDir: process.env.CLAUDE_WORK_DIR ?? process.cwd(),
     defaultModel,
+    requirePermissions: process.env.REQUIRE_PERMISSIONS === "true",
+    updateThreadSummary: process.env.UPDATE_THREAD_SUMMARY !== "false", // Enabled by default
+    archiveAfterDays: Number.isNaN(archiveAfterDays) ? 7 : archiveAfterDays,
   };
 }
