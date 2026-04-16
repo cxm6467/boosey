@@ -1,0 +1,40 @@
+{
+  "name": "boosey",
+  "version": "1.0.0",
+  "description": "",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "boosey": "./bin/boosey.js",
+    "boosey-dev": "./bin/boosey-dev.js"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cxm6467/boosey.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/cxm6467/boosey/issues"
+  },
+  "homepage": "https://github.com/cxm6467/boosey#readme",
+  "devDependencies": {
+    "@types/node": "^25.6.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.2"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.14",
+    "chalk": "^5.6.2",
+    "hono": "^4.12.14",
+    "ws": "^8.20.0"
+  }
+}

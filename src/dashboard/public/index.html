@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Boosey</title>
+  <link rel="icon" type="image/png" href="/ui/boosey.png" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #0e1117;
+      --surface:  #161b22;
+      --border:   #30363d;
+      --text:     #e6edf3;
+      --muted:    #8b949e;
+      --accent:   #58a6ff;
+      --green:    #3fb950;
+      --yellow:   #d29922;
+      --red:      #f85149;
+      --purple:   #bc8cff;
+      --radius:   8px;
+      --font:     'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 13px;
+      min-height: 100vh;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    header img { width: 32px; height: 32px; object-fit: contain; }
+    header h1 { font-size: 16px; letter-spacing: 0.05em; color: var(--accent); }
+
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.3s;
+    }
+    .status-dot.connected { background: var(--green); }
+
+    .pill {
+      font-size: 10px;
+      padding: 2px 8px;
+      border-radius: 12px;
+      background: var(--border);
+      color: var(--muted);
+      margin-left: auto;
+    }
+
+    main { padding: 24px; }
+
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 64px 0;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.2s;
+    }
+    .card:hover { border-color: var(--accent); }
+    .card.busy { border-color: var(--yellow); }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .thread-id {
+      color: var(--accent);
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    .badge {
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+    .badge.busy { background: #d2992233; color: var(--yellow); }
+    .badge.idle { background: #3fb95022; color: var(--green); }
+
+    .model-tag {
+      margin-left: auto;
+      font-size: 11px;
+    }
+
+    .meta {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 16px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .cwd {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    button {
+      font-family: var(--font);
+      font-size: 12px;
+      padding: 5px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      background: transparent;
+      color: var(--text);
+      transition: all 0.15s;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+
+    button.attach { border-color: var(--green); color: var(--green); }
+    button.attach:hover { background: #3fb95022; }
+    button.attach:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    button.del { border-color: var(--border); color: var(--muted); margin-left: auto; }
+    button.del:hover { border-color: var(--red); color: var(--red); }
+
+    button.preview-toggle {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-color: var(--border);
+      color: var(--muted);
+    }
+    button.preview-toggle:hover { border-color: var(--accent); color: var(--accent); }
+    button.preview-toggle.active { border-color: var(--accent); color: var(--accent); }
+
+    .pane-preview {
+      display: none;
+      background: #010409;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 10px;
+      font-size: 11px;
+      line-height: 1.5;
+      max-height: 200px;
+      overflow-y: auto;
+      color: #c9d1d9;
+      white-space: pre;
+      font-family: var(--font);
+      scroll-behavior: smooth;
+    }
+    .pane-preview.open { display: block; }
+    .pane-preview .dim { color: var(--muted); }
+    .pane-preview .no-session { color: var(--muted); font-style: italic; }
+
+    .toast {
+      position: fixed;
+      bottom: 24px; right: 24px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 16px;
+      font-size: 12px;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: all 0.2s;
+      pointer-events: none;
+    }
+    .toast.show  { opacity: 1; transform: translateY(0); }
+    .toast.error { border-color: var(--red); color: var(--red); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="status-dot" id="dot"></div>
+    <img src="/ui/boosey.png" alt="Boosey" />
+    <h1>boosey</h1>
+    <span class="pill" id="count">0 sessions</span>
+  </header>
+  <main>
+    <div class="empty" id="empty">No active sessions</div>
+    <div class="grid" id="grid" style="display:none"></div>
+  </main>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const grid  = $('grid');
+    const empty = $('empty');
+    const dot   = $('dot');
+    const count = $('count');
+    const toast = $('toast');
+    let toastTimer;
+
+    function esc(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(msg, err = false) {
+      toast.textContent = msg;
+      toast.className = 'toast show' + (err ? ' error' : '');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { toast.className = 'toast'; }, 3000);
+    }
+
+    function ago(iso) {
+      const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+      if (s < 60)   return s + 's ago';
+      if (s < 3600) return Math.floor(s / 60) + 'm ago';
+      return Math.floor(s / 3600) + 'h ago';
+    }
+
+    function providerColor(model) {
+      if (model.startsWith('anthropic')) return '#bc8cff';
+      if (model.startsWith('google'))    return '#4285f4';
+      if (model.startsWith('openai'))    return '#10a37f';
+      if (model.startsWith('groq'))      return '#f55036';
+      if (model.startsWith('mistral'))   return '#ff7000';
+      if (model.startsWith('ollama'))    return '#8b949e';
+      return '#bc8cff';
+    }
+
+    // Active pane pollers: threadId → intervalId
+    const panePollers = {};
+
+    function startPanePolling(tid, previewEl) {
+      if (panePollers[tid]) return;
+      panePollers[tid] = setInterval(async () => {
+        if (!previewEl.classList.contains('open')) return;
+        try {
+          const r = await fetch('/api/sessions/' + encodeURIComponent(tid) + '/pane');
+          const d = await r.json();
+          if (!d.alive) {
+            previewEl.textContent = 'No tmux session running.';
+            previewEl.className = 'pane-preview open no-session';
+            return;
+          }
+          const atBottom = previewEl.scrollHeight - previewEl.scrollTop <= previewEl.clientHeight + 40;
+          previewEl.textContent = d.lines.join('\n');
+          if (atBottom) previewEl.scrollTop = previewEl.scrollHeight;
+        } catch(_) {}
+      }, 1500);
+    }
+
+    function stopPanePolling(tid) {
+      clearInterval(panePollers[tid]);
+      delete panePollers[tid];
+    }
+
+    function buildCard(s) {
+      const tid   = s.threadRootId;
+      const short = esc(tid.slice(0, 8));
+      const color = esc(providerColor(s.model.opencodeModel));
+      const model = esc(s.model.opencodeModel);
+      const cwd   = esc(s.cwd);
+      const cost  = '$' + s.totalCostUsd.toFixed(4);
+      const lastActive = esc(ago(s.lastActivity));
+      const chan  = esc(s.channelId.slice(0, 8));
+
+      const card = document.createElement('div');
+      card.className = 'card' + (s.busy ? ' busy' : '');
+      card.dataset.thread = tid;
+
+      card.innerHTML =
+        '<div class="card-header">' +
+          '<span class="thread-id">' + short + '</span>' +
+          '<span class="badge ' + (s.busy ? 'busy' : 'idle') + '">' + (s.busy ? 'busy' : 'idle') + '</span>' +
+          '<span class="model-tag" style="color:' + color + '">' + model + '</span>' +
+        '</div>' +
+        '<div class="meta">' +
+          '<div>turns <strong>' + s.turns + '</strong></div>' +
+          '<div>cost <strong>' + esc(cost) + '</strong></div>' +
+          '<div>active <strong>' + lastActive + '</strong></div>' +
+          '<div>channel <strong>' + chan + '</strong></div>' +
+        '</div>' +
+        '<div class="cwd">cwd <strong>' + cwd + '</strong></div>' +
+        '<div class="actions"></div>';
+
+      const actions = card.querySelector('.actions');
+
+      const attachBtn = document.createElement('button');
+      attachBtn.className = 'attach';
+      attachBtn.textContent = 'attach';
+      attachBtn.addEventListener('click', () => doAttach(tid, attachBtn));
+
+      const previewBtn = document.createElement('button');
+      previewBtn.className = 'preview-toggle';
+      previewBtn.textContent = 'pane';
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'del';
+      delBtn.textContent = 'delete';
+      delBtn.addEventListener('click', () => doDelete(tid));
+
+      actions.appendChild(attachBtn);
+      actions.appendChild(previewBtn);
+      actions.appendChild(delBtn);
+
+      // Pane preview
+      const preview = document.createElement('div');
+      preview.className = 'pane-preview';
+      preview.textContent = 'Loading…';
+      card.appendChild(preview);
+
+      previewBtn.addEventListener('click', () => {
+        const open = preview.classList.toggle('open');
+        previewBtn.classList.toggle('active', open);
+        if (open) {
+          startPanePolling(tid, preview);
+          preview.scrollTop = preview.scrollHeight;
+        } else {
+          stopPanePolling(tid);
+        }
+      });
+
+      return card;
+    }
+
+    async function doAttach(tid, btn) {
+      btn.disabled = true;
+      btn.textContent = 'opening…';
+      try {
+        const r = await fetch('/api/sessions/' + encodeURIComponent(tid) + '/attach', { method: 'POST' });
+        const d = await r.json();
+        if (!r.ok) showToast(d.error || 'attach failed', true);
+        else showToast('Opening terminal…');
+      } catch(_) {
+        showToast('Request failed', true);
+      }
+      btn.disabled = false;
+      btn.textContent = 'attach';
+    }
+
+    async function doDelete(tid) {
+      if (!confirm('Delete this session?')) return;
+      await fetch('/api/sessions/' + encodeURIComponent(tid), { method: 'DELETE' });
+    }
+
+    function render(sessions) {
+      count.textContent = sessions.length + ' session' + (sessions.length !== 1 ? 's' : '');
+
+      if (sessions.length === 0) {
+        empty.style.display = '';
+        grid.style.display = 'none';
+        return;
+      }
+      empty.style.display = 'none';
+      grid.style.display = '';
+
+      // Reconcile existing cards instead of full re-render
+      const existing = new Set([...grid.querySelectorAll('[data-thread]')].map(el => el.dataset.thread));
+      const incoming = new Set(sessions.map(s => s.threadRootId));
+
+      // Remove stale
+      for (const tid of existing) {
+        if (!incoming.has(tid)) {
+          stopPanePolling(tid);
+          grid.querySelector('[data-thread="' + tid + '"]').remove();
+        }
+      }
+
+      // Add/update
+      for (const s of sessions) {
+        const tid = s.threadRootId;
+        const newCard = buildCard(s);
+        const old = grid.querySelector('[data-thread="' + CSS.escape(tid) + '"]');
+        if (old) old.replaceWith(newCard);
+        else grid.appendChild(newCard);
+      }
+    }
+
+    function connect() {
+      const es = new EventSource('/api/events');
+      es.addEventListener('sessions', e => render(JSON.parse(e.data)));
+      es.onopen  = () => dot.classList.add('connected');
+      es.onerror = () => {
+        dot.classList.remove('connected');
+        es.close();
+        setTimeout(connect, 3000);
+      };
+    }
+
+    connect();
+  </script>
+</body>
+</html>
