@@ -43,6 +43,29 @@
     header img { width: 32px; height: 32px; object-fit: contain; }
     header h1 { font-size: 16px; letter-spacing: 0.05em; color: var(--accent); }
 
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-left: 16px;
+    }
+
+    .tab {
+      font-size: 12px;
+      padding: 4px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      transition: all 0.2s;
+    }
+    .tab:hover { color: var(--text); }
+    .tab.active {
+      background: var(--bg);
+      color: var(--accent);
+      border-color: var(--border);
+    }
+
     .status-dot {
       width: 8px; height: 8px;
       border-radius: 50%;
@@ -198,6 +221,45 @@
     }
     .toast.show  { opacity: 1; transform: translateY(0); }
     .toast.error { border-color: var(--red); color: var(--red); }
+
+    .messages-view {
+      display: none;
+      max-width: 1200px;
+    }
+    .messages-view.active { display: block; }
+
+    .message {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      margin-bottom: 12px;
+      font-size: 12px;
+    }
+
+    .message-header {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .message-user { color: var(--accent); font-weight: 600; }
+    .message-thread { color: var(--purple); }
+    .message-time { margin-left: auto; }
+
+    .message-text {
+      color: var(--text);
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .view-container {
+      display: none;
+    }
+    .view-container.active { display: block; }
   </style>
 </head>
 <body>
@@ -205,11 +267,20 @@
     <div class="status-dot" id="dot"></div>
     <img src="/ui/boosey.png" alt="Boosey" />
     <h1>boosey</h1>
+    <div class="tabs">
+      <div class="tab active" data-view="sessions">sessions</div>
+      <div class="tab" data-view="messages">messages</div>
+    </div>
     <span class="pill" id="count">0 sessions</span>
   </header>
   <main>
-    <div class="empty" id="empty">No active sessions</div>
-    <div class="grid" id="grid" style="display:none"></div>
+    <div class="view-container active" id="sessions-view">
+      <div class="empty" id="empty">No active sessions</div>
+      <div class="grid" id="grid" style="display:none"></div>
+    </div>
+    <div class="view-container" id="messages-view">
+      <div class="messages-view" id="messages"></div>
+    </div>
   </main>
   <div class="toast" id="toast"></div>
 
@@ -220,7 +291,10 @@
     const dot   = $('dot');
     const count = $('count');
     const toast = $('toast');
+    const messagesEl = $('messages');
     let toastTimer;
+    let currentView = 'sessions';
+    let messagesInterval;
 
     function esc(str) {
       return String(str)
@@ -403,6 +477,102 @@
         else grid.appendChild(newCard);
       }
     }
+
+    function formatTime(timestamp) {
+      const d = new Date(timestamp);
+      return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    function buildMessage(m) {
+      const p = m.post;
+      const threadId = (p.root_id || p.id).slice(0, 8);
+      const userId = p.user_id.slice(0, 8);
+      const time = formatTime(m.timestamp);
+
+      const msg = document.createElement('div');
+      msg.className = 'message';
+
+      const header = document.createElement('div');
+      header.className = 'message-header';
+
+      const user = document.createElement('span');
+      user.className = 'message-user';
+      user.textContent = userId;
+
+      const thread = document.createElement('span');
+      thread.className = 'message-thread';
+      thread.textContent = 'thread: ' + threadId;
+
+      const timeEl = document.createElement('span');
+      timeEl.className = 'message-time';
+      timeEl.textContent = time;
+
+      header.appendChild(user);
+      header.appendChild(thread);
+      header.appendChild(timeEl);
+
+      const text = document.createElement('div');
+      text.className = 'message-text';
+      text.textContent = p.message;
+
+      msg.appendChild(header);
+      msg.appendChild(text);
+
+      return msg;
+    }
+
+    function renderMessages(messages) {
+      messagesEl.innerHTML = '';
+
+      if (messages.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        empty.textContent = 'No messages yet';
+        messagesEl.appendChild(empty);
+        return;
+      }
+
+      messages.forEach(m => {
+        messagesEl.appendChild(buildMessage(m));
+      });
+    }
+
+    async function loadMessages() {
+      try {
+        const r = await fetch('/api/messages?limit=30');
+        const data = await r.json();
+        renderMessages(data);
+      } catch(e) {
+        console.error('Failed to load messages:', e);
+      }
+    }
+
+    function switchView(view) {
+      currentView = view;
+
+      // Update tabs
+      document.querySelectorAll('.tab').forEach(tab => {
+        tab.classList.toggle('active', tab.dataset.view === view);
+      });
+
+      // Update views
+      document.querySelectorAll('.view-container').forEach(container => {
+        container.classList.toggle('active', container.id === view + '-view');
+      });
+
+      // Start/stop message polling
+      if (view === 'messages') {
+        loadMessages();
+        messagesInterval = setInterval(loadMessages, 3000);
+      } else {
+        clearInterval(messagesInterval);
+      }
+    }
+
+    // Tab switching
+    document.querySelectorAll('.tab').forEach(tab => {
+      tab.addEventListener('click', () => switchView(tab.dataset.view));
+    });
 
     function connect() {
       const es = new EventSource('/api/events');

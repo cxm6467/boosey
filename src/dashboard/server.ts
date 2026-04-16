@@ -6,6 +6,8 @@ import { spawn } from "node:child_process";
 import { allSessions, getSession, deleteSession } from "../session-store.js";
 import { sessionNameFor, killSession, capturePane, sessionExists } from "../tmux.js";
 import { log, t } from "../theme.js";
+import { getRecentMessages, getMessagesByThread } from "../message-store.js";
+import { buildAttachCommand } from "../terminal.js";
 
 /** SSE subscribers — notified whenever session state changes */
 const subscribers = new Set<(data: string) => void>();
@@ -35,6 +37,18 @@ export function createDashboardServer(port: number) {
     return c.json({ ok: true });
   });
 
+  // ── REST: messages ────────────────────────────────────────────────────────
+  app.get("/api/messages", (c) => {
+    const limit = Number(c.req.query("limit") ?? "50");
+    return c.json(getRecentMessages(limit));
+  });
+
+  app.get("/api/messages/thread/:threadId", (c) => {
+    const { threadId } = c.req.param();
+    const limit = Number(c.req.query("limit") ?? "20");
+    return c.json(getMessagesByThread(threadId, limit));
+  });
+
   // ── Live pane output ──────────────────────────────────────────────────────
   app.get("/api/sessions/:threadId/pane", async (c) => {
     const { threadId } = c.req.param();
@@ -58,18 +72,22 @@ export function createDashboardServer(port: number) {
     if (!session) return c.json({ error: "not found" }, 404);
 
     const tmuxName = sessionNameFor(threadId);
-    const terminal = process.env.TERMINAL ?? "alacritty";
+    const attachCmd = buildAttachCommand(tmuxName);
 
-    // new-session -A: attach if exists, create if not
+    if (!attachCmd) {
+      return c.json({ error: "No terminal emulator found. Set TERMINAL env var." }, 500);
+    }
+
+    // Spawn detached terminal process
     const child = spawn(
-      terminal,
-      ["-e", "tmux", "new-session", "-A", "-s", tmuxName],
+      attachCmd.command,
+      attachCmd.args,
       { detached: true, stdio: "ignore", cwd: session.cwd, env: process.env },
     );
     child.unref();
 
-    log.info(`Attach: ${t.accent(tmuxName)} → ${terminal}`);
-    return c.json({ ok: true, session: tmuxName });
+    log.info(`Attach: ${t.accent(tmuxName)} → ${attachCmd.command}`);
+    return c.json({ ok: true, session: tmuxName, terminal: attachCmd.command });
   });
 
   // ── SSE: live session list updates ───────────────────────────────────────

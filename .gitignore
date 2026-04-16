@@ -3,3 +3,6 @@ dist/
 .env
 .remember/
 .claude/settings.local.json
+
+# Aider
+.aider*

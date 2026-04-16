@@ -5,6 +5,9 @@ export type CommandType =
   | "!stats"
   | "!model"
   | "!cd"
+  | "!archive"
+  | "!aider"
+  | "!read"
   | "message";
 
 export interface ParsedCommand {
@@ -22,7 +25,7 @@ export function parseCommand(message: string): ParsedCommand {
     const keyword = (spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx)).toLowerCase();
     const args = spaceIdx === -1 ? "" : trimmed.slice(spaceIdx + 1).trim();
     const type = keyword as CommandType;
-    const known: CommandType[] = ["!help", "!stop", "!sessions", "!stats", "!model", "!cd"];
+    const known: CommandType[] = ["!help", "!stop", "!sessions", "!stats", "!model", "!cd", "!archive", "!aider", "!read"];
     return {
       type: known.includes(type) ? type : "message",
       args,
