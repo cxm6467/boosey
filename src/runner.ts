@@ -33,6 +33,11 @@ export type AbortFn = () => void;
 export function runModel(opts: RunOptions): AbortFn {
   const provider = getProvider(opts.model.provider);
 
+  // Special case: Ollama uses direct API calls instead of CLI
+  if (provider.id === "ollama") {
+    return runOllamaModel(opts);
+  }
+
   let cmd: string;
   let args: string[];
 
@@ -132,6 +137,79 @@ export function runModel(opts: RunOptions): AbortFn {
   return () => {
     errored = true;
     child.kill("SIGTERM");
+  };
+}
+
+/**
+ * Run a model using Ollama's HTTP API.
+ * Ollama doesn't have a CLI in the same sense as Claude; it's an HTTP server.
+ */
+function runOllamaModel(opts: RunOptions): AbortFn {
+  const ollamaUrl = process.env.OLLAMA_HOST || "http://localhost:11434";
+  const abortController = new AbortController();
+  let errored = false;
+
+  (async () => {
+    try {
+      const response = await fetch(`${ollamaUrl}/api/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: opts.model.modelId,
+          prompt: opts.prompt,
+          stream: true,
+        }),
+        signal: abortController.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error(`Ollama API error: ${response.status} ${response.statusText}`);
+      }
+
+      if (!response.body) {
+        throw new Error("No response body from Ollama");
+      }
+
+      let fullText = "";
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value, { stream: true });
+        const lines = chunk.split("\n").filter((l) => l.trim());
+
+        for (const line of lines) {
+          try {
+            const data = JSON.parse(line);
+            if (data.response) {
+              fullText += data.response;
+              opts.onChunk(data.response);
+            }
+            if (data.done) {
+              // Ollama doesn't provide session IDs or cost tracking
+              opts.onDone({ fullText, sessionId: undefined, costUsd: undefined });
+              return;
+            }
+          } catch (e) {
+            // Skip malformed JSON lines
+          }
+        }
+      }
+
+      opts.onDone({ fullText, sessionId: undefined, costUsd: undefined });
+    } catch (err) {
+      if (!errored) {
+        opts.onError(err instanceof Error ? err : new Error(String(err)));
+      }
+    }
+  })();
+
+  return () => {
+    errored = true;
+    abortController.abort();
   };
 }
 

@@ -3,7 +3,7 @@ import type { ProviderId } from "./providers.js";
 /** A fully resolved model spec */
 export interface ModelSpec {
   provider: ProviderId;
-  /** The model ID as the provider expects it, e.g. "claude-opus-4-6" */
+  /** The model ID as the provider's CLI expects it, e.g. "opus" for Claude CLI, "gemini-2.0-flash" for others */
   modelId: string;
   /** Full opencode-style string, e.g. "anthropic/claude-opus-4-6" */
   opencodeModel: string;
@@ -14,10 +14,10 @@ export interface ModelSpec {
  * Usage in chat: @opus, @sonnet, @haiku, @gemini, @gpt4o, etc.
  */
 const ALIASES: Record<string, ModelSpec> = {
-  // Anthropic
-  opus:    { provider: "anthropic", modelId: "claude-opus-4-6",            opencodeModel: "anthropic/claude-opus-4-6" },
-  sonnet:  { provider: "anthropic", modelId: "claude-sonnet-4-6",          opencodeModel: "anthropic/claude-sonnet-4-6" },
-  haiku:   { provider: "anthropic", modelId: "claude-haiku-4-5-20251001",  opencodeModel: "anthropic/claude-haiku-4-5-20251001" },
+  // Anthropic - use CLI aliases
+  opus:    { provider: "anthropic", modelId: "opus",   opencodeModel: "anthropic/claude-opus-4-6" },
+  sonnet:  { provider: "anthropic", modelId: "sonnet", opencodeModel: "anthropic/claude-sonnet-4-6" },
+  haiku:   { provider: "anthropic", modelId: "haiku",  opencodeModel: "anthropic/claude-haiku-4-5" },
 
   // Google
   gemini:      { provider: "google", modelId: "gemini-2.0-flash",      opencodeModel: "google/gemini-2.0-flash" },
@@ -34,6 +34,13 @@ const ALIASES: Record<string, ModelSpec> = {
 
   // Mistral
   mistral: { provider: "mistral", modelId: "mistral-large-latest", opencodeModel: "mistral/mistral-large-latest" },
+
+  // Ollama (local models)
+  llama3: { provider: "ollama", modelId: "llama3.1:8b", opencodeModel: "ollama/llama3.1:8b" },
+  "llama3-70b": { provider: "ollama", modelId: "llama3.1:70b", opencodeModel: "ollama/llama3.1:70b" },
+  qwen: { provider: "ollama", modelId: "qwen2.5:32b", opencodeModel: "ollama/qwen2.5:32b" },
+  deepseek: { provider: "ollama", modelId: "deepseek-r1:8b", opencodeModel: "ollama/deepseek-r1:8b" },
+  phi: { provider: "ollama", modelId: "phi4:latest", opencodeModel: "ollama/phi4:latest" },
 };
 
 const PROVIDER_IDS = new Set<ProviderId>([
@@ -89,28 +96,34 @@ export function resolveModel(input: string): ModelSpec | undefined {
 /**
  * Extract a model specifier from a chat message.
  *
- * Supported syntax (anywhere in the message):
- *   @opus  @gemini  @gpt4o
- *   @google/gemini-2.5-pro
- *   @openrouter/deepseek/deepseek-r1
+ * Supported syntax (at start of message):
+ *   opus hello world
+ *   gemini explain this
+ *   gpt4o test
+ *   google/gemini-2.5-pro test
+ *   openrouter/deepseek/deepseek-r1 question
  *
- * Returns { spec, cleaned } where cleaned has the @specifier removed.
+ * Returns { spec, cleaned } where cleaned has the model specifier removed.
  */
 export function extractModel(
   message: string,
   defaultSpec: ModelSpec,
 ): { spec: ModelSpec; cleaned: string } {
-  // Match @word, @word/word, @word/word/word etc.
-  const match = message.match(/@([\w/-]+)/);
-  if (match) {
-    const resolved = resolveModel(match[1]);
-    if (resolved) {
-      return {
-        spec: resolved,
-        cleaned: message.replace(match[0], "").trim(),
-      };
-    }
+  const words = message.trim().split(/\s+/);
+  if (words.length === 0) {
+    return { spec: defaultSpec, cleaned: message };
   }
+
+  const firstWord = words[0].toLowerCase();
+  const resolved = resolveModel(firstWord);
+
+  if (resolved) {
+    return {
+      spec: resolved,
+      cleaned: words.slice(1).join(" ").trim(),
+    };
+  }
+
   return { spec: defaultSpec, cleaned: message };
 }
 
