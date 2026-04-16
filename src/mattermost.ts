@@ -21,18 +21,38 @@ export interface PostData {
   create_at: number;
 }
 
+export interface ReactionData {
+  user_id: string;
+  post_id: string;
+  emoji_name: string;
+  create_at: number;
+}
+
 export type MessageHandler = (post: PostData) => void;
+export type ReactionHandler = (reaction: ReactionData) => void;
 
 export class MattermostClient {
   private ws: WebSocket | null = null;
   private seqCounter = 1;
   private handlers: MessageHandler[] = [];
+  private reactionHandlers: ReactionHandler[] = [];
   private reconnectDelay = 5000;
 
   constructor(private config: Config) {}
 
   onMessage(handler: MessageHandler) {
     this.handlers.push(handler);
+  }
+
+  onReaction(handler: ReactionHandler): () => void {
+    this.reactionHandlers.push(handler);
+    // Return cleanup function
+    return () => {
+      const index = this.reactionHandlers.indexOf(handler);
+      if (index > -1) {
+        this.reactionHandlers.splice(index, 1);
+      }
+    };
   }
 
   connect() {
@@ -76,31 +96,49 @@ export class MattermostClient {
   }
 
   private handleEvent(msg: MattermostMessage) {
-    if (msg.event !== "posted") return;
+    // Handle posted events
+    if (msg.event === "posted") {
+      const postJson = msg.data.post as string;
+      if (!postJson) return;
 
-    const postJson = msg.data.post as string;
-    if (!postJson) return;
+      let post: PostData;
+      try {
+        post = JSON.parse(postJson);
+      } catch {
+        return;
+      }
 
-    let post: PostData;
-    try {
-      post = JSON.parse(postJson);
-    } catch {
-      return;
+      // Skip our own messages
+      if (post.user_id === this.config.botUserId) return;
+
+      // Only handle channels we're listening to (if configured)
+      if (
+        this.config.listenChannelIds.length > 0 &&
+        !this.config.listenChannelIds.includes(post.channel_id)
+      ) {
+        return;
+      }
+
+      for (const handler of this.handlers) {
+        handler(post);
+      }
     }
 
-    // Skip our own messages
-    if (post.user_id === this.config.botUserId) return;
+    // Handle reaction_added events
+    if (msg.event === "reaction_added") {
+      const reactionJson = msg.data.reaction as string;
+      if (!reactionJson) return;
 
-    // Only handle channels we're listening to (if configured)
-    if (
-      this.config.listenChannelIds.length > 0 &&
-      !this.config.listenChannelIds.includes(post.channel_id)
-    ) {
-      return;
-    }
+      let reaction: ReactionData;
+      try {
+        reaction = JSON.parse(reactionJson);
+      } catch {
+        return;
+      }
 
-    for (const handler of this.handlers) {
-      handler(post);
+      for (const handler of this.reactionHandlers) {
+        handler(reaction);
+      }
     }
   }
 
@@ -136,6 +174,65 @@ export class MattermostClient {
     });
 
     if (!res.ok) throw new Error(`Update failed: ${res.status} ${await res.text()}`);
+  }
+
+  async sendTyping(channelId: string, parentId?: string): Promise<void> {
+    const body: Record<string, string> = { channel_id: channelId };
+    if (parentId) body.parent_id = parentId;
+
+    const res = await fetch(`${this.config.mattermostUrl}/api/v4/users/me/typing`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.config.mattermostToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) throw new Error(`Typing indicator failed: ${res.status}`);
+  }
+
+  async addReaction(postId: string, emojiName: string): Promise<void> {
+    const body = {
+      user_id: this.config.botUserId,
+      post_id: postId,
+      emoji_name: emojiName,
+    };
+
+    const res = await fetch(`${this.config.mattermostUrl}/api/v4/reactions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.config.mattermostToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+    if (!res.ok) throw new Error(`Add reaction failed: ${res.status}`);
+  }
+
+  async getUser(userId: string): Promise<Record<string, unknown>> {
+    const res = await fetch(`${this.config.mattermostUrl}/api/v4/users/${userId}`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${this.config.mattermostToken}`,
+      },
+    });
+
+    if (!res.ok) throw new Error(`Get user failed: ${res.status}`);
+    return (await res.json()) as Record<string, unknown>;
+  }
+
+  async getPost(postId: string): Promise<Record<string, unknown>> {
+    const res = await fetch(`${this.config.mattermostUrl}/api/v4/posts/${postId}`, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${this.config.mattermostToken}`,
+      },
+    });
+
+    if (!res.ok) throw new Error(`Get post failed: ${res.status}`);
+    return (await res.json()) as Record<string, unknown>;
   }
 
   private send(data: unknown) {
